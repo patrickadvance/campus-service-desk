@@ -43,3 +43,6 @@ yarn-error.log
 /boost.json
 /opencode.json
 /opencode.jsonc
+
+# Coursework report, screenshots and submission PDF (kept out of the public repository)
+/docs

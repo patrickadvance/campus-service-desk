@@ -12,12 +12,14 @@ import { store } from '@/routes/register';
 
 defineProps<{
     passwordRules: string;
+    roles: { value: string; label: string }[];
 }>();
 
 defineOptions({
     layout: {
         title: 'Create an account',
-        description: 'Enter your details below to create your account',
+        description:
+            'Students and staff can register to report and track maintenance requests',
     },
 });
 </script>
@@ -59,6 +61,41 @@ defineOptions({
                     placeholder="email@example.com"
                 />
                 <InputError :message="errors.email" />
+            </div>
+
+            <fieldset class="grid gap-2">
+                <legend class="mb-2 text-sm leading-none font-medium">
+                    I am a
+                </legend>
+                <div class="grid grid-cols-2 gap-2">
+                    <label
+                        v-for="(role, index) in roles"
+                        :key="role.value"
+                        class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                    >
+                        <input
+                            type="radio"
+                            name="role"
+                            :value="role.value"
+                            :checked="index === 0"
+                            class="accent-primary"
+                        />
+                        {{ role.label }}
+                    </label>
+                </div>
+                <InputError :message="errors.role" />
+            </fieldset>
+
+            <div class="grid gap-2">
+                <Label for="department">Department / Faculty</Label>
+                <Input
+                    id="department"
+                    type="text"
+                    autocomplete="organization"
+                    name="department"
+                    placeholder="e.g. Computer Science"
+                />
+                <InputError :message="errors.department" />
             </div>
 
             <div class="grid gap-2">

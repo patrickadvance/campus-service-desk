@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
+import NotificationBell from '@/components/NotificationBell.vue';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import type { BreadcrumbItem } from '@/types';
+
+const page = usePage();
 
 withDefaults(
     defineProps<{
@@ -22,6 +26,16 @@ withDefaults(
             <template v-if="breadcrumbs && breadcrumbs.length > 0">
                 <Breadcrumbs :breadcrumbs="breadcrumbs" />
             </template>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+            <span
+                v-if="page.props.auth.role"
+                class="hidden rounded-full border px-2.5 py-0.5 text-xs font-medium text-muted-foreground sm:inline"
+                data-test="role-indicator"
+            >
+                {{ page.props.auth.role.name }}
+            </span>
+            <NotificationBell />
         </div>
     </header>
 </template>

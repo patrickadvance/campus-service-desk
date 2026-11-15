@@ -1,0 +1,642 @@
+openapi: 3.0.3
+info:
+    title: Campus Service Desk API
+    version: 1.0.0
+    description: |
+        REST API for the university maintenance and service request platform.
+
+        **Authentication.** Exchange an email and password for a bearer token with
+        `POST /api/v1/auth/token`, then send it on every request as
+        `Authorization: Bearer <token>`. Only a SHA-256 hash of the token is stored;
+        signing in again replaces the previous token, and `DELETE /api/v1/auth/token`
+        revokes it.
+
+        **Authorisation.** Results and actions depend on the user's role:
+        students and staff see and manage their own requests, maintenance officers
+        see and progress the jobs assigned to them, and administrators see
+        everything and assign work.
+
+        **Errors.** Validation failures return `422` with an `errors` object keyed
+        by field. Missing or invalid tokens return `401`; actions the role may not
+        perform return `403`; unknown records return `404`. Requests are limited to
+        60 per minute per user (5 per minute for token requests).
+servers:
+    - url: /
+      description: This server
+tags:
+    - name: Authentication
+    - name: Service Requests
+    - name: Workflow
+    - name: Lookups
+security:
+    - bearerAuth: []
+paths:
+    /api/v1/auth/token:
+        post:
+            tags: [Authentication]
+            summary: Obtain a bearer token
+            security: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [email, password]
+                            properties:
+                                email:
+                                    {
+                                        type: string,
+                                        format: email,
+                                        example: student@campus.test,
+                                    }
+                                password:
+                                    {
+                                        type: string,
+                                        format: password,
+                                        example: password,
+                                    }
+            responses:
+                '201':
+                    description: Token issued
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    token_type:
+                                        { type: string, example: Bearer }
+                                    access_token:
+                                        { type: string, example: 3fQ0yq...kP9 }
+                                    user: { $ref: '#/components/schemas/User' }
+                '422': { $ref: '#/components/responses/ValidationError' }
+                '429': { description: Too many attempts }
+        delete:
+            tags: [Authentication]
+            summary: Revoke the current token
+            responses:
+                '200':
+                    description: Token revoked
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    message:
+                                        {
+                                            type: string,
+                                            example: Token revoked.,
+                                        }
+                '401': { $ref: '#/components/responses/Unauthenticated' }
+    /api/v1/auth/user:
+        get:
+            tags: [Authentication]
+            summary: Get the authenticated user
+            responses:
+                '200':
+                    description: The current user
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data: { $ref: '#/components/schemas/User' }
+                '401': { $ref: '#/components/responses/Unauthenticated' }
+    /api/v1/service-requests:
+        get:
+            tags: [Service Requests]
+            summary: List service requests
+            description: Returns the requests the user may see, newest first, with search, filters and pagination.
+            parameters:
+                - {
+                      name: search,
+                      in: query,
+                      schema: { type: string },
+                      description: Matches reference,
+                      title,
+                      location or description,
+                  }
+                - {
+                      name: status,
+                      in: query,
+                      schema: { $ref: '#/components/schemas/StatusValue' },
+                  }
+                - {
+                      name: priority,
+                      in: query,
+                      schema: { $ref: '#/components/schemas/PriorityValue' },
+                  }
+                - {
+                      name: category,
+                      in: query,
+                      schema: { type: integer },
+                      description: Category id,
+                  }
+                - {
+                      name: officer,
+                      in: query,
+                      schema: { type: integer },
+                      description: Assigned officer id,
+                  }
+                - {
+                      name: from,
+                      in: query,
+                      schema: { type: string, format: date },
+                      description: Submitted on or after,
+                  }
+                - {
+                      name: to,
+                      in: query,
+                      schema: { type: string, format: date },
+                      description: Submitted on or before,
+                  }
+                - {
+                      name: page,
+                      in: query,
+                      schema: { type: integer, minimum: 1 },
+                  }
+                - {
+                      name: per_page,
+                      in: query,
+                      schema:
+                          {
+                              type: integer,
+                              minimum: 1,
+                              maximum: 100,
+                              default: 15,
+                          },
+                  }
+            responses:
+                '200':
+                    description: A page of service requests
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            {
+                                                $ref: '#/components/schemas/ServiceRequest',
+                                            }
+                                    links:
+                                        {
+                                            $ref: '#/components/schemas/PaginationLinks',
+                                        }
+                                    meta:
+                                        {
+                                            $ref: '#/components/schemas/PaginationMeta',
+                                        }
+                '401': { $ref: '#/components/responses/Unauthenticated' }
+        post:
+            tags: [Service Requests]
+            summary: Submit a service request
+            description: Students and staff only. Use `multipart/form-data` to attach evidence.
+            requestBody:
+                required: true
+                content:
+                    multipart/form-data:
+                        schema:
+                            { $ref: '#/components/schemas/ServiceRequestInput' }
+                    application/json:
+                        schema:
+                            { $ref: '#/components/schemas/ServiceRequestInput' }
+            responses:
+                '201':
+                    description: Request created
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        {
+                                            $ref: '#/components/schemas/ServiceRequest',
+                                        }
+                '401': { $ref: '#/components/responses/Unauthenticated' }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '422': { $ref: '#/components/responses/ValidationError' }
+    /api/v1/service-requests/{id}:
+        parameters:
+            - { name: id, in: path, required: true, schema: { type: integer } }
+        get:
+            tags: [Service Requests]
+            summary: Get a service request with its history
+            responses:
+                '200':
+                    description: The request, including status updates and assignments
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        {
+                                            $ref: '#/components/schemas/ServiceRequest',
+                                        }
+                '401': { $ref: '#/components/responses/Unauthenticated' }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '404': { $ref: '#/components/responses/NotFound' }
+        put:
+            tags: [Service Requests]
+            summary: Update a service request
+            description: Requesters may edit their request while it is pending; administrators while it is open.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            { $ref: '#/components/schemas/ServiceRequestInput' }
+            responses:
+                '200':
+                    description: Updated request
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        {
+                                            $ref: '#/components/schemas/ServiceRequest',
+                                        }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '422': { $ref: '#/components/responses/ValidationError' }
+        delete:
+            tags: [Service Requests]
+            summary: Delete a service request
+            responses:
+                '204': { description: Deleted }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '404': { $ref: '#/components/responses/NotFound' }
+    /api/v1/service-requests/{id}/attachment:
+        get:
+            tags: [Service Requests]
+            summary: Download the evidence file
+            parameters:
+                - {
+                      name: id,
+                      in: path,
+                      required: true,
+                      schema: { type: integer },
+                  }
+            responses:
+                '200':
+                    description: The file
+                    content:
+                        application/octet-stream:
+                            schema: { type: string, format: binary }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '404': { $ref: '#/components/responses/NotFound' }
+    /api/v1/service-requests/{id}/assignment:
+        post:
+            tags: [Workflow]
+            summary: Assign or reassign a request to a maintenance officer
+            description: Administrators only. A pending request moves to `assigned`; the officer and requester are notified.
+            parameters:
+                - {
+                      name: id,
+                      in: path,
+                      required: true,
+                      schema: { type: integer },
+                  }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [officer_id]
+                            properties:
+                                officer_id: { type: integer, example: 2 }
+                                notes:
+                                    {
+                                        type: string,
+                                        maxLength: 500,
+                                        example: Please bring a ladder.,
+                                    }
+            responses:
+                '201':
+                    description: Assignment created
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        {
+                                            $ref: '#/components/schemas/Assignment',
+                                        }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '422': { $ref: '#/components/responses/ValidationError' }
+    /api/v1/service-requests/{id}/status:
+        post:
+            tags: [Workflow]
+            summary: Change the status of a request
+            description: |
+                Allowed transitions depend on the user:
+                * **Assigned officer:** assigned → in_progress / on_hold; in_progress → on_hold / completed; on_hold → in_progress / completed.
+                * **Requester:** pending or assigned → cancelled.
+                * **Administrator:** any status except `assigned` (use the assignment endpoint).
+
+                A `comment` describing the work done is required when completing a job.
+            parameters:
+                - {
+                      name: id,
+                      in: path,
+                      required: true,
+                      schema: { type: integer },
+                  }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [status]
+                            properties:
+                                status:
+                                    { $ref: '#/components/schemas/StatusValue' }
+                                comment:
+                                    {
+                                        type: string,
+                                        maxLength: 1000,
+                                        example: Replaced the faulty socket.,
+                                    }
+            responses:
+                '201':
+                    description: Status updated
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        {
+                                            $ref: '#/components/schemas/StatusUpdate',
+                                        }
+                '403': { $ref: '#/components/responses/Forbidden' }
+                '422': { $ref: '#/components/responses/ValidationError' }
+    /api/v1/categories:
+        get:
+            tags: [Lookups]
+            summary: List active request categories
+            responses:
+                '200':
+                    description: Categories
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            {
+                                                $ref: '#/components/schemas/Category',
+                                            }
+    /api/v1/officers:
+        get:
+            tags: [Lookups]
+            summary: List active maintenance officers
+            description: Administrators only.
+            responses:
+                '200':
+                    description: Officers
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            {
+                                                $ref: '#/components/schemas/User',
+                                            }
+                '403': { $ref: '#/components/responses/Forbidden' }
+components:
+    securitySchemes:
+        bearerAuth:
+            type: http
+            scheme: bearer
+    responses:
+        Unauthenticated:
+            description: Missing or invalid token
+            content:
+                application/json:
+                    schema: { $ref: '#/components/schemas/Message' }
+                    example: { message: Unauthenticated. }
+        Forbidden:
+            description: The user's role does not allow this action
+            content:
+                application/json:
+                    schema: { $ref: '#/components/schemas/Message' }
+                    example: { message: This action is unauthorized. }
+        NotFound:
+            description: Record not found
+            content:
+                application/json:
+                    schema: { $ref: '#/components/schemas/Message' }
+        ValidationError:
+            description: The input failed validation
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            message:
+                                {
+                                    type: string,
+                                    example: The title field is required.,
+                                }
+                            errors:
+                                type: object
+                                additionalProperties:
+                                    type: array
+                                    items: { type: string }
+                                example:
+                                    title: [The title field is required.]
+    schemas:
+        Message:
+            type: object
+            properties:
+                message: { type: string }
+        StatusValue:
+            type: string
+            enum:
+                [pending, assigned, in_progress, on_hold, completed, cancelled]
+        PriorityValue:
+            type: string
+            enum: [low, medium, high, urgent]
+        Option:
+            type: object
+            properties:
+                value: { type: string }
+                label: { type: string }
+        User:
+            type: object
+            properties:
+                id: { type: integer, example: 3 }
+                name: { type: string, example: Chidi Eze }
+                email: { type: string, example: student@campus.test }
+                department:
+                    { type: string, nullable: true, example: Computer Science }
+                phone: { type: string, nullable: true }
+                is_active: { type: boolean }
+                role:
+                    type: object
+                    properties:
+                        slug:
+                            {
+                                type: string,
+                                enum:
+                                    [
+                                        student,
+                                        staff,
+                                        maintenance_officer,
+                                        administrator,
+                                    ],
+                            }
+                        name: { type: string, example: Student }
+                created_at: { type: string, format: date-time }
+        Category:
+            type: object
+            properties:
+                id: { type: integer }
+                name: { type: string, example: Plumbing & Water }
+                slug: { type: string, example: plumbing-water }
+                description: { type: string, nullable: true }
+                is_active: { type: boolean }
+        ServiceRequestInput:
+            type: object
+            required:
+                [request_category_id, title, description, location, priority]
+            properties:
+                request_category_id: { type: integer, example: 3 }
+                title:
+                    {
+                        type: string,
+                        minLength: 5,
+                        maxLength: 120,
+                        example: Leaking pipe in bathroom,
+                    }
+                description:
+                    {
+                        type: string,
+                        minLength: 10,
+                        maxLength: 2000,
+                        example: The pipe under the sink leaks continuously.,
+                    }
+                location:
+                    {
+                        type: string,
+                        maxLength: 150,
+                        example: Hostel B,
+                        Room 204,
+                    }
+                priority: { $ref: '#/components/schemas/PriorityValue' }
+                attachment:
+                    type: string
+                    format: binary
+                    description: Optional JPG, PNG, WEBP or PDF up to 5 MB (multipart only)
+        StatusUpdate:
+            type: object
+            properties:
+                id: { type: integer }
+                from_status:
+                    {
+                        allOf: [{ $ref: '#/components/schemas/Option' }],
+                        nullable: true,
+                    }
+                to_status: { $ref: '#/components/schemas/Option' }
+                comment: { type: string, nullable: true }
+                user:
+                    type: object
+                    nullable: true
+                    properties:
+                        id: { type: integer }
+                        name: { type: string }
+                created_at: { type: string, format: date-time }
+        Assignment:
+            type: object
+            properties:
+                id: { type: integer }
+                officer:
+                    type: object
+                    properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        phone: { type: string, nullable: true }
+                assigned_by:
+                    type: object
+                    nullable: true
+                    properties:
+                        id: { type: integer }
+                        name: { type: string }
+                notes: { type: string, nullable: true }
+                created_at: { type: string, format: date-time }
+        ServiceRequest:
+            type: object
+            properties:
+                id: { type: integer, example: 12 }
+                reference: { type: string, example: SR-2026-00012 }
+                title: { type: string }
+                description: { type: string }
+                location: { type: string }
+                priority: { $ref: '#/components/schemas/Option' }
+                status: { $ref: '#/components/schemas/Option' }
+                category:
+                    type: object
+                    properties:
+                        id: { type: integer }
+                        name: { type: string }
+                requester:
+                    type: object
+                    properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        email: { type: string }
+                        department: { type: string, nullable: true }
+                assigned_officer:
+                    type: object
+                    nullable: true
+                    properties:
+                        id: { type: integer }
+                        name: { type: string }
+                attachment:
+                    type: object
+                    nullable: true
+                    properties:
+                        name: { type: string }
+                        url: { type: string }
+                        is_image: { type: boolean }
+                resolution_notes: { type: string, nullable: true }
+                status_updates:
+                    type: array
+                    description: Included on single-request responses
+                    items: { $ref: '#/components/schemas/StatusUpdate' }
+                assignments:
+                    type: array
+                    description: Included on single-request responses
+                    items: { $ref: '#/components/schemas/Assignment' }
+                completed_at:
+                    { type: string, format: date-time, nullable: true }
+                created_at: { type: string, format: date-time }
+                updated_at: { type: string, format: date-time }
+        PaginationLinks:
+            type: object
+            properties:
+                first: { type: string, nullable: true }
+                last: { type: string, nullable: true }
+                prev: { type: string, nullable: true }
+                next: { type: string, nullable: true }
+        PaginationMeta:
+            type: object
+            properties:
+                current_page: { type: integer }
+                from: { type: integer, nullable: true }
+                last_page: { type: integer }
+                per_page: { type: integer }
+                to: { type: integer, nullable: true }
+                total: { type: integer }

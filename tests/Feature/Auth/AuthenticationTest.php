@@ -75,3 +75,38 @@ test('users are rate limited', function () {
 
     $response->assertTooManyRequests();
 });
+
+test('deactivated users cannot authenticate', function () {
+    $user = User::factory()->inactive()->create();
+
+    $response = $this->post(route('login.store'), [
+        'email' => $user->email,
+        'password' => 'password',
+    ]);
+
+    $response->assertSessionHasErrors(['email' => 'Your account has been deactivated. Please contact the administrator.']);
+    $this->assertGuest();
+});
+
+test('users are signed out when their account is deactivated mid-session', function () {
+    $user = User::factory()->inactive()->create();
+
+    $response = $this->actingAs($user)->get(route('dashboard'));
+
+    $response->assertRedirect(route('login'));
+    $this->assertGuest();
+});
+
+test('successful sign-ins are recorded in the audit trail', function () {
+    $user = User::factory()->create();
+
+    $this->post(route('login.store'), [
+        'email' => $user->email,
+        'password' => 'password',
+    ]);
+
+    $this->assertDatabaseHas('activity_logs', [
+        'user_id' => $user->id,
+        'action' => 'auth.login',
+    ]);
+});

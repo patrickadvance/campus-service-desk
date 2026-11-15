@@ -1,3 +1,5 @@
+import type { Role } from './service-desk';
+
 export type User = {
     id: number;
     name: string;
@@ -12,6 +14,7 @@ export type User = {
 
 export type Auth = {
     user: User;
+    role: Role | null;
 };
 
 export type Passkey = {

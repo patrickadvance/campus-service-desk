@@ -141,3 +141,16 @@
         @apply bg-background text-foreground;
     }
 }
+
+@media print {
+    [data-slot='sidebar'],
+    [data-slot='sidebar-gap'],
+    header:has([data-test='notification-bell']) {
+        display: none !important;
+    }
+
+    [data-slot='sidebar-inset'] {
+        margin: 0 !important;
+        box-shadow: none !important;
+    }
+}
